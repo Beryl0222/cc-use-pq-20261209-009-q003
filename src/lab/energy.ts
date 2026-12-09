@@ -1,5 +1,6 @@
 import {type Corrected,type Note} from "./calibration.js";
 import {type Phase,type Protocol} from "./registry.js";
+import {runSteady,type SteadyDetail} from "./steady.js";
 
 export interface Slice {
   from:number;
@@ -18,10 +19,13 @@ export interface PhaseResult {
   mwms:number;
   cap:number;
   intervals:Slice[];
+  steady:SteadyDetail|null;
 }
 
-function finish(result:PhaseResult,notes:Note[]){
-  if(result.covered!==result.to-result.from){
+function finish(result:PhaseResult,phase:Phase,notes:Note[]){
+  // 稳态阶段的覆盖起点由回顾式确认决定，未盖满的部分已逐条登记排除原因，
+  // 不再按固定阶段区间报缺少覆盖。
+  if(phase.steady===null&&result.covered!==result.to-result.from){
     notes.push({code:"missing_coverage",at:0,tick:result.from,message:"本阶段缺少可用计量跨度"});
   }
   if(result.mwms>result.cap){
@@ -30,7 +34,7 @@ function finish(result:PhaseResult,notes:Note[]){
 }
 
 function fresh(phase:Phase):PhaseResult{
-  return {id:phase.id,from:phase.from,to:phase.to,covered:0,mwms:0,cap:phase.maxMwms,intervals:[]};
+  return {id:phase.id,from:phase.from,to:phase.to,covered:0,mwms:0,cap:phase.maxMwms,intervals:[],steady:null};
 }
 
 function add(result:PhaseResult, phase:Phase, lhs:Corrected, rhs:Corrected, maxGap:number, notes:Note[]){
@@ -54,6 +58,10 @@ function add(result:PhaseResult, phase:Phase, lhs:Corrected, rhs:Corrected, maxG
 export function integrate(windows:Corrected[][], method:Protocol){
   const phases=method.phases.map(fresh);
   const notes:Note[]=[];
+  phases.forEach((result,index)=>{
+    const phase=method.phases[index];
+    if(phase.steady) runSteady(phase,phase.steady,windows,method.maxGap,result,notes);
+  });
   for(const points of windows){
     let phaseIndex=0;
     for(let i=1;i<points.length;i++){
@@ -61,11 +69,12 @@ export function integrate(windows:Corrected[][], method:Protocol){
       const rhs=points[i];
       while(phaseIndex<phases.length&&phases[phaseIndex].to<=lhs.tick) phaseIndex++;
       for(let j=phaseIndex;j<phases.length&&phases[j].from<rhs.tick;j++){
+        if(method.phases[j].steady) continue;
         add(phases[j],method.phases[j],lhs,rhs,method.maxGap,notes);
       }
     }
   }
-  for(const result of phases) finish(result,notes);
+  for(let index=0;index<phases.length;index++) finish(phases[index],method.phases[index],notes);
   const mwms=phases.reduce((sum,p)=>sum+p.mwms,0);
   if(windows.reduce((total,points)=>total+points.length,0)<method.minimumPoints){
     notes.push({code:"point_minimum",at:0,tick:null,message:"有效读数少于规程规定"});

@@ -2,6 +2,11 @@ import {type Header} from "../tape/transactions.js";
 import {check,digest} from "../tape/lines.js";
 import {compare,key,label,list,maxTick,number,object,unique} from "../tape/fields.js";
 
+export interface SteadyRule {
+  holdMs:number;
+  spreadMw:number;
+}
+
 export interface Phase {
   id:string;
   from:number;
@@ -9,6 +14,7 @@ export interface Phase {
   minMc:number;
   maxMc:number;
   maxMwms:number;
+  steady:SteadyRule|null;
 }
 
 export interface Protocol {
@@ -47,11 +53,18 @@ function identifiers(raw:unknown,size:number){
 }
 
 function phase(raw:unknown):Phase{
-  const row=object(raw,["id","from","to","minMc","maxMc","maxMwms"]);
+  const row=object(raw,["id","from","to","minMc","maxMc","maxMwms","steady"]);
   const from=number(row.from,0,maxTick);
   const minMc=number(row.minMc,-60_000,130_000);
+  const phaseLength=number(row.to,from+1,maxTick)-from;
+  let steady:SteadyRule|null=null;
+  if(row.steady!==null){
+    const rule=object(row.steady,["holdMs","spreadMw"]);
+    const holdMs=number(rule.holdMs,1,phaseLength);
+    steady={holdMs,spreadMw:number(rule.spreadMw,0,1_000_000_000_000_000)};
+  }
   return {id:key(row.id),from,to:number(row.to,from+1,maxTick),minMc,
-    maxMc:number(row.maxMc,minMc,130_000),maxMwms:number(row.maxMwms,1,1_000_000_000_000_000)};
+    maxMc:number(row.maxMc,minMc,130_000),maxMwms:number(row.maxMwms,1,1_000_000_000_000_000),steady};
 }
 
 function protocol(raw:unknown):Protocol{

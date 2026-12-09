@@ -28,7 +28,13 @@ function publicRow(r:Result){
   const {bench,run,specimen,protocol,started,meter}=r.header;
   return {bench,run,specimen,protocol,started,meter,label:r.specimenLabel,family:r.family,
     state:r.state,mwms:r.mwms,acceptedPoints:r.acceptedPoints,
-    receipt:r.end,phases:r.phases.map(p=>({phase:p.id,covered:p.covered,required:p.to-p.from,mwms:p.mwms,limit:p.cap})),
+    receipt:r.end,phases:r.phases.map(p=>({phase:p.id,covered:p.covered,required:p.to-p.from,mwms:p.mwms,limit:p.cap,
+      steady:p.steady?{
+        holdMs:p.steady.holdMs,spreadMw:p.steady.spreadMw,
+        segments:p.steady.segments.map(s=>({from:s.from,to:s.to,confirmedAt:s.confirmedAt,
+          covered:s.covered,mwms:s.mwms,position:s.source.from})),
+        exclusions:p.steady.exclusions.map(e=>({from:e.from,to:e.to,code:e.code,at:e.at,tick:e.tick,message:e.message}))
+      }:null})),
     notes:r.notes};
 }
 
